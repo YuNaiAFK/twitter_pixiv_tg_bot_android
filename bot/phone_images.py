@@ -106,16 +106,14 @@ def _restart_tunnel(project):
                 os.kill(int(proc.name), signal.SIGTERM)
         except OSError:
             continue
-    # The existing launcher uses a lock. Retry briefly if the old proot still holds it.
-    for _ in range(3):
-        with (project / "data/image-tunnel.log").open("ab") as log:
-            child = subprocess.Popen(["bash", str(project / "control/run-image-tunnel.sh")],
-                                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
-        try:
-            child.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            return
-        time.sleep(1)
+    # The old proot may retain its lock briefly after cloudflared exits.
+    env = {**os.environ, "PHONE_TUNNEL_LOCK_WAIT": "20"}
+    with (project / "data/image-tunnel.log").open("ab") as log:
+        child = subprocess.Popen(["bash", str(project / "control/run-image-tunnel.sh")],
+                                 stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                 start_new_session=True, env=env)
+    logger.info("已啟動手機隧道啟動器（PID %s），等待公開入口恢復", child.pid)
+    return child
 
 
 def _recover(base, project, stop_event, *, approved=False):
@@ -128,27 +126,33 @@ def _recover(base, project, stop_event, *, approved=False):
         if not approved and time.monotonic() < _repair_after:
             return _ready(base)
         _repair_after = time.monotonic() + 120
-        logger.warning("手機圖床公開入口異常，嘗試自動修復")
+        logger.warning("手機圖床公開入口異常，開始修復（按鈕觸發=%s）", approved)
         try:
             if not _ready("http://127.0.0.1:8092", local=True):
                 subprocess.run(["bash", str(project / "control/run-image-host.sh")],
                                stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=8)
+            child = None
             if not _ready(base):
                 if not (Path.home() / ".phone-image-host.token").is_file():
                     return False
                 if stop_event is not None and stop_event.is_set():
                     return False
-                _restart_tunnel(project)
-            for _ in range(3):
+                child = _restart_tunnel(project)
+            deadline = time.monotonic() + 35
+            while time.monotonic() < deadline:
                 if stop_event is not None and stop_event.is_set():
                     return False
                 if _ready(base):
                     logger.info("手機圖床自動修復成功")
                     return True
-                time.sleep(1)
+                if child is not None and child.poll() is not None:
+                    logger.warning("手機隧道啟動器已退出（代碼 %s），請查看 image-tunnel.log",
+                                   child.returncode)
+                    break
+                time.sleep(2)
         except (OSError, subprocess.SubprocessError):
             logger.exception("手機圖床自動修復無法完成")
-        logger.warning("手機圖床仍不可用，本次交由備援圖床")
+        logger.warning("手機圖床修復後仍不可用")
         return False
 
 
