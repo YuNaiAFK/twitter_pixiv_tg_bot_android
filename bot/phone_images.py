@@ -107,7 +107,7 @@ def _restart_tunnel(project):
         except OSError:
             continue
     # The old proot may retain its lock briefly after cloudflared exits.
-    env = {**os.environ, "PHONE_TUNNEL_LOCK_WAIT": "20"}
+    env = {**os.environ, "PHONE_TUNNEL_LOCK_WAIT": "45"}
     with (project / "data/image-tunnel.log").open("ab") as log:
         child = subprocess.Popen(["bash", str(project / "control/run-image-tunnel.sh")],
                                  stdin=subprocess.DEVNULL, stdout=log, stderr=log,
@@ -138,7 +138,7 @@ def _recover(base, project, stop_event, *, approved=False):
                 if stop_event is not None and stop_event.is_set():
                     return False
                 child = _restart_tunnel(project)
-            deadline = time.monotonic() + 35
+            deadline = time.monotonic() + 65
             while time.monotonic() < deadline:
                 if stop_event is not None and stop_event.is_set():
                     return False
