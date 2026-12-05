@@ -8,6 +8,11 @@ the app are the same release, and numbering them apart would let them drift into
 nobody tested. The app shows its own version and the panel's side by side, both read from that one
 file, so a mismatch is visible rather than a mystery.
 
+## v1.32.1
+
+- 控制台採淡紫配色、圓角卡片與膠囊式底部導覽，頂列可重新整理。
+- 維運工具新增顯示模式，可跟隨系統或固定使用淺色、深色。
+
 ## v1.31
 
 - 控制台分為總覽、執行日誌與維運工具；常用 Bot 操作放在狀態下方。

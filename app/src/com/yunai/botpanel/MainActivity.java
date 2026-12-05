@@ -102,14 +102,14 @@ public class MainActivity extends Activity {
         if (!"ok".equals(state)) {
             boolean off = "unconfigured".equals(state);
             value.setText(off ? "未設定" : "讀取失敗");
-            value.setTextColor(Color.parseColor(off ? "#e5534b" : "#e8b23a"));
+            value.setTextColor(tone(off ? "#A52D43" : "#795415"));
             detail.setText(off ? disabled : storage.optString("reason", "無法取得用量"));
             return;
         }
         double percent = storage.optDouble("percent", 0);
         boolean full = storage.optBoolean("full");
         value.setText(storage.optString("used_h") + " / " + storage.optString("free_h"));
-        value.setTextColor(Color.parseColor(full ? "#e5534b" : percent >= 80 ? "#e8b23a" : "#35c07a"));
+        value.setTextColor(tone(full ? "#A52D43" : percent >= 80 ? "#795415" : "#176844"));
         detail.setText("可再上傳 " + storage.optString("remaining_h") + "（"
                 + storage.optLong("objects") + " 個物件，" + Math.round(percent) + "%）"
                 + (storage.has("limit_h") && !storage.optString("limit_h").equals(storage.optString("free_h"))
@@ -127,6 +127,48 @@ public class MainActivity extends Activity {
 
     private boolean live = true;
     private int activeScreen = 0;
+    private boolean darkMode;
+
+    private int tone(String light) {
+        if (darkMode) {
+            switch (light) {
+                case "#FBF8FC": light = "#16121A"; break;
+                case "#F2ECF6": light = "#241E2C"; break;
+                case "#E8DEEE": light = "#3B3245"; break;
+                case "#62586C": light = "#BFB2CA"; break;
+                case "#261E2E": light = "#F0E6F5"; break;
+                case "#E9DDF9": light = "#52406B"; break;
+                case "#DDCCF2": light = "#70588B"; break;
+                case "#482A69": light = "#F3DCFF"; break;
+                case "#FBE6E9": light = "#472633"; break;
+                case "#F0CDD3": light = "#704352"; break;
+                case "#176844": light = "#85DBAB"; break;
+                case "#A52D43": light = "#FF9CA9"; break;
+                case "#795415": light = "#F0C777"; break;
+                case "#F5EFF8": light = "#1C1722"; break;
+                case "#382F42": light = "#E6D9EE"; break;
+            }
+        }
+        return Color.parseColor(light);
+    }
+
+    private int appearance() {
+        return getPreferences(MODE_PRIVATE).getInt("appearance", 0);
+    }
+
+    private void chooseAppearance() {
+        String[] options = {"跟隨系統", "淺色", "深色"};
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("顯示模式")
+                .setSingleChoiceItems(options, appearance(), (dialog, choice) -> {
+                    dialog.dismiss();
+                    if (choice == appearance()) return;
+                    getPreferences(MODE_PRIVATE).edit().putInt("appearance", choice).apply();
+                    recreate();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
     private long lastLogSize = -1;
     private volatile boolean destroyed = false;
 
@@ -134,7 +176,20 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        int appearance = appearance();
+        int night = getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+        darkMode = appearance == 2 || (appearance == 0
+                && night == android.content.res.Configuration.UI_MODE_NIGHT_YES);
+        setTheme(darkMode ? android.R.style.Theme_Material_NoActionBar
+                : android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(savedInstanceState);
+        int surface = tone("#FBF8FC");
+        getWindow().setStatusBarColor(surface);
+        getWindow().setNavigationBarColor(surface);
+        int systemUi = darkMode ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        if (!darkMode && android.os.Build.VERSION.SDK_INT >= 26) systemUi |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        getWindow().getDecorView().setSystemUiVisibility(systemUi);
         setContentView(buildUi());
 
         // A saved base lets the app be pointed at a different port without a rebuild; it is
@@ -174,7 +229,7 @@ public class MainActivity extends Activity {
         TextView view = new TextView(this);
         view.setText(text);
         view.setTextSize(12f);
-        view.setTextColor(Color.parseColor("#8b93a7"));
+        view.setTextColor(tone("#62586C"));
         view.setPadding(0, dp(2), 0, 0);
         return view;
     }
@@ -192,7 +247,7 @@ public class MainActivity extends Activity {
         TextView view = new TextView(this);
         view.setText(text);
         view.setTextSize(11f);
-        view.setTextColor(Color.parseColor("#8b93a7"));
+        view.setTextColor(tone("#62586C"));
         view.setTypeface(Typeface.MONOSPACE);
         return view;
     }
@@ -204,13 +259,13 @@ public class MainActivity extends Activity {
         box.setPadding(dp(13), dp(11), dp(13), dp(11));
 
         android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-        bg.setColor(Color.parseColor("#171a21"));
-        bg.setCornerRadius(dp(12));
-        bg.setStroke(dp(1), Color.parseColor("#272c37"));
+        bg.setColor(tone("#F2ECF6"));
+        bg.setCornerRadius(dp(17));
+        bg.setStroke(dp(1), tone("#E8DEEE"));
         box.setBackground(bg);
 
         box.addView(label(title));
-        TextView v = value("—", Color.parseColor(colour), 17f);
+        TextView v = value("—", tone(colour), 17f);
         box.addView(v);
         TextView d = detail("—");
         box.addView(d);
@@ -229,18 +284,18 @@ public class MainActivity extends Activity {
 
         android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
         if (danger) {
-            bg.setColor(Color.parseColor("#4a1f1e"));
-            bg.setStroke(dp(1), Color.parseColor("#7d2f2c"));
+            bg.setColor(tone("#FBE6E9"));
+            bg.setStroke(dp(1), tone("#F0CDD3"));
         } else if (primary) {
-            bg.setColor(Color.parseColor("#1d3a6b"));
-            bg.setStroke(dp(1), Color.parseColor("#2c56a0"));
+            bg.setColor(tone("#E9DDF9"));
+            bg.setStroke(dp(1), tone("#DDCCF2"));
         } else {
-            bg.setColor(Color.parseColor("#1e222b"));
-            bg.setStroke(dp(1), Color.parseColor("#272c37"));
+            bg.setColor(tone("#F2ECF6"));
+            bg.setStroke(dp(1), tone("#E8DEEE"));
         }
         bg.setCornerRadius(dp(11));
         button.setBackground(bg);
-        button.setTextColor(Color.parseColor("#e6e9ef"));
+        button.setTextColor(tone("#261E2E"));
         button.setPadding(0, dp(12), 0, dp(12));
         button.setOnClickListener(v -> onClick.run());
 
@@ -262,7 +317,7 @@ public class MainActivity extends Activity {
         TextView view = new TextView(this);
         view.setText(text);
         view.setTextSize(12f);
-        view.setTextColor(Color.parseColor("#8b93a7"));
+        view.setTextColor(tone("#62586C"));
         view.setTypeface(Typeface.DEFAULT_BOLD);
         view.setPadding(dp(3), dp(16), dp(3), dp(6));
         return view;
@@ -271,7 +326,7 @@ public class MainActivity extends Activity {
     private View buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#0f1115"));
+        root.setBackgroundColor(tone("#FBF8FC"));
         root.setPadding(dp(12), dp(14), dp(12), dp(14));
 
         // A header carrying the version, at the top where it is always in view.
@@ -293,16 +348,24 @@ public class MainActivity extends Activity {
         title.setText(appLabel());
         title.setTextSize(21f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextColor(Color.parseColor("#e6e9f0"));
-        header.addView(title);
+        title.setTextColor(tone("#261E2E"));
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
 
         versionLabel = new TextView(this);
         versionLabel.setTextSize(11.5f);
-        versionLabel.setTextColor(Color.parseColor("#8b93a7"));
+        versionLabel.setTextColor(tone("#62586C"));
         versionLabel.setPadding(0, dp(4), 0, 0);
         header.addView(versionLabel);
         showVersions(null);
 
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        Button refresh = action("↻", false, false, () -> {
+            refreshStatus();
+            if (activeScreen == 1) loadLog(true);
+        });
+        refresh.setContentDescription("重新整理");
+        refresh.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
+        header.addView(refresh);
         root.addView(header);
 
         // The "start everything" card.
@@ -327,20 +390,20 @@ public class MainActivity extends Activity {
         ((LinearLayout) banner).setOrientation(LinearLayout.VERTICAL);
         ((LinearLayout) banner).setPadding(dp(13), dp(12), dp(13), dp(12));
         android.graphics.drawable.GradientDrawable bannerBg = new android.graphics.drawable.GradientDrawable();
-        bannerBg.setColor(Color.parseColor("#3a2a12"));
+        bannerBg.setColor(tone("#3a2a12"));
         bannerBg.setCornerRadius(dp(10));
-        bannerBg.setStroke(dp(1), Color.parseColor("#7a5a1f"));
+        bannerBg.setStroke(dp(1), tone("#7a5a1f"));
         banner.setBackground(bannerBg);
 
         bannerTitle = new TextView(this);
         bannerTitle.setTextSize(15f);
         bannerTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        bannerTitle.setTextColor(Color.parseColor("#ffd479"));
+        bannerTitle.setTextColor(tone("#ffd479"));
         ((LinearLayout) banner).addView(bannerTitle);
 
         bannerText = new TextView(this);
         bannerText.setTextSize(12.5f);
-        bannerText.setTextColor(Color.parseColor("#e8d9b0"));
+        bannerText.setTextColor(tone("#e8d9b0"));
         bannerText.setPadding(0, dp(4), 0, 0);
         ((LinearLayout) banner).addView(bannerText);
 
@@ -349,11 +412,11 @@ public class MainActivity extends Activity {
         bannerButton.setAllCaps(false);
         bannerButton.setTypeface(Typeface.DEFAULT_BOLD);
         android.graphics.drawable.GradientDrawable btnBg = new android.graphics.drawable.GradientDrawable();
-        btnBg.setColor(Color.parseColor("#8a5a12"));
+        btnBg.setColor(tone("#8a5a12"));
         btnBg.setCornerRadius(dp(10));
-        btnBg.setStroke(dp(1), Color.parseColor("#c08a30"));
+        btnBg.setStroke(dp(1), tone("#c08a30"));
         bannerButton.setBackground(btnBg);
-        bannerButton.setTextColor(Color.parseColor("#fff4dd"));
+        bannerButton.setTextColor(tone("#fff4dd"));
         bannerButton.setPadding(0, dp(13), 0, dp(13));
         LinearLayout.LayoutParams btnParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -365,7 +428,7 @@ public class MainActivity extends Activity {
         bannerDetail = new TextView(this);
         bannerDetail.setTextSize(11f);
         bannerDetail.setTypeface(Typeface.MONOSPACE);
-        bannerDetail.setTextColor(Color.parseColor("#cbb98d"));
+        bannerDetail.setTextColor(tone("#cbb98d"));
         bannerDetail.setPadding(0, dp(9), 0, 0);
         bannerDetail.setTextIsSelectable(true);
         bannerDetail.setVisibility(View.GONE);
@@ -391,10 +454,10 @@ public class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         half.setMargins(dp(3), dp(3), dp(3), dp(3));
 
-        LinearLayout botCard = card(v, d, "機器人", "#e6e9ef");
+        LinearLayout botCard = card(v, d, "機器人", "#261E2E");
         botValue = v[0]; botDetail = d[0];
         botCard.setLayoutParams(half);
-        LinearLayout srvCard = card(v, d, "自架伺服器", "#e6e9ef");
+        LinearLayout srvCard = card(v, d, "自架伺服器", "#261E2E");
         srvValue = v[0]; srvDetail = d[0];
         srvCard.setLayoutParams(half);
         firstRow.addView(botCard);
@@ -408,14 +471,15 @@ public class MainActivity extends Activity {
 
         LinearLayout secondRow = new LinearLayout(this);
         secondRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout pxyCard = card(v, d, "網路代理", "#e6e9ef");
+        LinearLayout pxyCard = card(v, d, "網路代理", "#261E2E");
         pxyValue = v[0]; pxyDetail = d[0];
         pxyCard.setLayoutParams(half);
-        LinearLayout diskCard = card(v, d, "磁碟 / 快取", "#e6e9ef");
+        LinearLayout diskCard = card(v, d, "磁碟 / 快取", "#261E2E");
         diskValue = v[0]; diskDetail = d[0];
         diskCard.setLayoutParams(half);
         secondRow.addView(pxyCard);
         secondRow.addView(diskCard);
+        overview.addView(section("系統資源"));
         overview.addView(secondRow);
 
         // Full width, unlike the other cards: the value here is "8.90 GB / 10.00 GB" and half a row
@@ -426,19 +490,20 @@ public class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         full.setMargins(dp(3), dp(3), dp(3), dp(3));
         LinearLayout phoneRow = new LinearLayout(this);
-        LinearLayout phoneCard = card(v, d, "手機圖床・優先", "#e6e9ef");
+        LinearLayout phoneCard = card(v, d, "手機圖床・優先", "#261E2E");
         phoneValue = v[0]; phoneDetail = d[0];
         phoneCard.setLayoutParams(new LinearLayout.LayoutParams(full));
         phoneRow.addView(phoneCard);
+        overview.addView(section("圖床用量"));
         overview.addView(phoneRow);
-        LinearLayout r2Card = card(v, d, "R2 備援", "#e6e9ef");
+        LinearLayout r2Card = card(v, d, "R2 備援", "#261E2E");
         r2Value = v[0]; r2Detail = d[0];
         r2Card.setLayoutParams(full);
         thirdRow.addView(r2Card);
         overview.addView(thirdRow);
 
         LinearLayout b2Row = new LinearLayout(this);
-        LinearLayout b2Card = card(v, d, "Backblaze B2 備援", "#e6e9ef");
+        LinearLayout b2Card = card(v, d, "Backblaze B2 備援", "#261E2E");
         b2Value = v[0]; b2Detail = d[0];
         LinearLayout.LayoutParams b2Full = new LinearLayout.LayoutParams(full);
         b2Full.setMargins(dp(3), dp(3), dp(3), dp(3));
@@ -462,7 +527,7 @@ public class MainActivity extends Activity {
         logBar.addView(reload);
         logMeta = new TextView(this);
         logMeta.setTextSize(11f);
-        logMeta.setTextColor(Color.parseColor("#8b93a7"));
+        logMeta.setTextColor(tone("#62586C"));
         logMeta.setTypeface(Typeface.MONOSPACE);
         logMeta.setPadding(dp(8), 0, 0, 0);
         logBar.addView(logMeta);
@@ -471,14 +536,14 @@ public class MainActivity extends Activity {
         logView = new TextView(this);
         logView.setTextSize(12f);
         logView.setTypeface(Typeface.MONOSPACE);
-        logView.setTextColor(Color.parseColor("#cdd3df"));
+        logView.setTextColor(tone("#382F42"));
         logView.setPadding(dp(11), dp(10), dp(11), dp(10));
         logView.setMovementMethod(new ScrollingMovementMethod());
         logView.setTextIsSelectable(true);
         android.graphics.drawable.GradientDrawable logBg = new android.graphics.drawable.GradientDrawable();
-        logBg.setColor(Color.parseColor("#0a0c10"));
+        logBg.setColor(tone("#F5EFF8"));
         logBg.setCornerRadius(dp(12));
-        logBg.setStroke(dp(1), Color.parseColor("#272c37"));
+        logBg.setStroke(dp(1), tone("#E8DEEE"));
         logView.setBackground(logBg);
         logView.setText("載入中…");
 
@@ -497,6 +562,10 @@ public class MainActivity extends Activity {
         logView.setLayoutParams(logParams);
         logs.addView(logView);
 
+        tools.addView(section("外觀"));
+        String[] appearanceNames = {"跟隨系統", "淺色", "深色"};
+        tools.addView(row(action("顯示模式： " + appearanceNames[appearance()], false, false,
+                this::chooseAppearance)));
         tools.addView(section("工具"));
         tools.addView(row(
                 action("清除快取", false, false, () -> confirm("清除下載快取與解析記錄？", "/api/cache/clear")),
@@ -541,7 +610,10 @@ public class MainActivity extends Activity {
                 if (target == 1) loadLog(true);
             });
         }
-        root.addView(row(tabs));
+        LinearLayout navigation = row(tabs);
+        navigation.setPadding(0, dp(5), 0, 0);
+        navigation.setBackgroundColor(tone("#FBF8FC"));
+        root.addView(navigation);
         selectScreen(0, views, tabs, page);
         return root;
     }
@@ -552,7 +624,12 @@ public class MainActivity extends Activity {
             final boolean current = i == target;
             views[i].setVisibility(current ? View.VISIBLE : View.GONE);
             tabs[i].setSelected(current);
-            tabs[i].setTextColor(Color.parseColor(current ? "#89dcd0" : "#d4dae6"));
+            android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
+            pill.setCornerRadius(dp(24));
+            pill.setColor(current ? tone("#E9DDF9") : Color.TRANSPARENT);
+            tabs[i].setBackground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(tone("#24664D87")), pill, null));
+            tabs[i].setTextColor(tone(current ? "#482A69" : "#62586C"));
         }
         page.scrollTo(0, 0);
     }
@@ -848,41 +925,41 @@ public class MainActivity extends Activity {
                     showVersions(panelVersion);
 
                     botValue.setText(botUp ? "執行中" : "已停止");
-                    botValue.setTextColor(Color.parseColor(botUp ? "#35c07a" : "#e5534b"));
+                    botValue.setTextColor(tone(botUp ? "#176844" : "#A52D43"));
                     botDetail.setText(botUp ? "pid " + botPid + "（" + botHow + "）" : botHow);
 
                     srvValue.setText(srvUp ? "執行中" : "已停止");
-                    srvValue.setTextColor(Color.parseColor(srvUp ? "#35c07a" : "#e5534b"));
+                    srvValue.setTextColor(tone(srvUp ? "#176844" : "#A52D43"));
                     srvDetail.setText(srvUp ? srvHow : srvHow);
 
                     if ("proxy".equals(pxyMode)) {
                         pxyValue.setText("可用");
-                        pxyValue.setTextColor(Color.parseColor("#35c07a"));
+                        pxyValue.setTextColor(tone("#176844"));
                         pxyDetail.setText("代理 " + pxyUrl);
                     } else if ("tun".equals(pxyMode)) {
                         pxyValue.setText("可用");
-                        pxyValue.setTextColor(Color.parseColor("#35c07a"));
+                        pxyValue.setTextColor(tone("#176844"));
                         pxyDetail.setText((pxyTun.isEmpty() ? "VPN" : pxyTun)
                                 + " 隧道模式，流量已自動導向");
                     } else if ("none".equals(pxyMode)) {
                         // The failure that looks like a broken bot while the bot is fine - and the
                         // only state that deserves the warning colour.
                         pxyValue.setText("無回應");
-                        pxyValue.setTextColor(Color.parseColor("#e8b23a"));
+                        pxyValue.setTextColor(tone("#795415"));
                         pxyDetail.setText("找不到 VPN 隧道，也沒有代理埠");
                     } else if (!pxySet) {
                         // A panel from before this field existed.
                         pxyValue.setText("未知");
-                        pxyValue.setTextColor(Color.parseColor("#e8b23a"));
+                        pxyValue.setTextColor(tone("#795415"));
                         pxyDetail.setText("面板版本過舊，請更新");
                     } else {
                         pxyValue.setText("無回應");
-                        pxyValue.setTextColor(Color.parseColor("#e8b23a"));
+                        pxyValue.setTextColor(tone("#795415"));
                         pxyDetail.setText(pxyUrl.isEmpty() ? "—" : pxyUrl);
                     }
 
                     diskValue.setText(free + " 可用");
-                    diskValue.setTextColor(Color.parseColor("#e6e9ef"));
+                    diskValue.setTextColor(tone("#261E2E"));
                     diskDetail.setText("快取 " + cache);
 
                     renderStorage(phoneValue, phoneDetail, s.optJSONObject("phone_image"), "未啟用手機圖床");
@@ -895,7 +972,7 @@ public class MainActivity extends Activity {
                 ui.post(() -> {
                     if (destroyed) return;
                     botValue.setText("無法連線");
-                    botValue.setTextColor(Color.parseColor("#e5534b"));
+                    botValue.setTextColor(tone("#A52D43"));
                     botDetail.setText(message);
                     srvValue.setText("—");
                     pxyValue.setText("—");
