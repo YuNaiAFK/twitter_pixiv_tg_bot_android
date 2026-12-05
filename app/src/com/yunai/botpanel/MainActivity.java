@@ -126,6 +126,7 @@ public class MainActivity extends Activity {
     private volatile boolean waitingForStart = false;
 
     private boolean live = true;
+    private int activeScreen = 0;
     private long lastLogSize = -1;
     private volatile boolean destroyed = false;
 
@@ -146,7 +147,6 @@ public class MainActivity extends Activity {
 
         bannerText.setText("連線中…  " + base);
         refreshStatus();
-        loadLog(true);
         ui.postDelayed(this::pollOnce, POLL_MS);
     }
 
@@ -291,7 +291,7 @@ public class MainActivity extends Activity {
         // a poor trade. It also cannot disagree with the launcher label, because it is the same
         // lookup Android performs.
         title.setText(appLabel());
-        title.setTextSize(17f);
+        title.setTextSize(21f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(Color.parseColor("#e6e9f0"));
         header.addView(title);
@@ -374,7 +374,13 @@ public class MainActivity extends Activity {
         banner.setVisibility(View.GONE);
         root.addView(banner);
 
-        root.addView(section("狀態"));
+        LinearLayout overview = new LinearLayout(this);
+        overview.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout logs = new LinearLayout(this);
+        logs.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout tools = new LinearLayout(this);
+        tools.setOrientation(LinearLayout.VERTICAL);
+        overview.addView(section("即時狀態"));
 
         TextView[] v = new TextView[1];
         TextView[] d = new TextView[1];
@@ -393,11 +399,16 @@ public class MainActivity extends Activity {
         srvCard.setLayoutParams(half);
         firstRow.addView(botCard);
         firstRow.addView(srvCard);
-        root.addView(firstRow);
+        overview.addView(firstRow);
+        overview.addView(row(
+                action("啟動", true, false, () -> act("/api/bot/start", false)),
+                action("關閉", false, true, () -> confirm("關閉機器人？", "/api/bot/stop")),
+                action("重啟", false, false, () -> act("/api/bot/restart", false))));
+
 
         LinearLayout secondRow = new LinearLayout(this);
         secondRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout pxyCard = card(v, d, "梯子", "#e6e9ef");
+        LinearLayout pxyCard = card(v, d, "網路代理", "#e6e9ef");
         pxyValue = v[0]; pxyDetail = d[0];
         pxyCard.setLayoutParams(half);
         LinearLayout diskCard = card(v, d, "磁碟 / 快取", "#e6e9ef");
@@ -405,7 +416,7 @@ public class MainActivity extends Activity {
         diskCard.setLayoutParams(half);
         secondRow.addView(pxyCard);
         secondRow.addView(diskCard);
-        root.addView(secondRow);
+        overview.addView(secondRow);
 
         // Full width, unlike the other cards: the value here is "8.90 GB / 10.00 GB" and half a row
         // is not enough for it without wrapping.
@@ -419,12 +430,12 @@ public class MainActivity extends Activity {
         phoneValue = v[0]; phoneDetail = d[0];
         phoneCard.setLayoutParams(new LinearLayout.LayoutParams(full));
         phoneRow.addView(phoneCard);
-        root.addView(phoneRow);
+        overview.addView(phoneRow);
         LinearLayout r2Card = card(v, d, "R2 備援", "#e6e9ef");
         r2Value = v[0]; r2Detail = d[0];
         r2Card.setLayoutParams(full);
         thirdRow.addView(r2Card);
-        root.addView(thirdRow);
+        overview.addView(thirdRow);
 
         LinearLayout b2Row = new LinearLayout(this);
         LinearLayout b2Card = card(v, d, "Backblaze B2 備援", "#e6e9ef");
@@ -433,21 +444,15 @@ public class MainActivity extends Activity {
         b2Full.setMargins(dp(3), dp(3), dp(3), dp(3));
         b2Card.setLayoutParams(b2Full);
         b2Row.addView(b2Card);
-        root.addView(b2Row);
+        overview.addView(b2Row);
 
-        root.addView(section("機器人"));
-        root.addView(row(
-                action("啟動", true, false, () -> act("/api/bot/start", false)),
-                action("關閉", false, true, () -> confirm("關閉機器人？", "/api/bot/stop")),
-                action("重啟", false, false, () -> act("/api/bot/restart", false))));
-
-        root.addView(section("伺服器（2000 MB 上傳）"));
-        root.addView(row(
+        overview.addView(section("伺服器（2000 MB 上傳）"));
+        overview.addView(row(
                 action("啟動", true, false, () -> act("/api/server/start", false)),
                 action("關閉", false, true, () -> confirm("關閉伺服器？機器人將無法上傳大檔案。", "/api/server/stop")),
                 action("重啟", false, false, () -> act("/api/server/restart", false))));
 
-        root.addView(section("記錄"));
+        logs.addView(section("記錄"));
         LinearLayout logBar = new LinearLayout(this);
         logBar.setOrientation(LinearLayout.HORIZONTAL);
         logBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -461,10 +466,10 @@ public class MainActivity extends Activity {
         logMeta.setTypeface(Typeface.MONOSPACE);
         logMeta.setPadding(dp(8), 0, 0, 0);
         logBar.addView(logMeta);
-        root.addView(logBar);
+        logs.addView(logBar);
 
         logView = new TextView(this);
-        logView.setTextSize(10.5f);
+        logView.setTextSize(12f);
         logView.setTypeface(Typeface.MONOSPACE);
         logView.setTextColor(Color.parseColor("#cdd3df"));
         logView.setPadding(dp(11), dp(10), dp(11), dp(10));
@@ -490,10 +495,10 @@ public class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(260));
         logParams.setMargins(dp(3), dp(3), dp(3), dp(3));
         logView.setLayoutParams(logParams);
-        root.addView(logView);
+        logs.addView(logView);
 
-        root.addView(section("工具"));
-        root.addView(row(
+        tools.addView(section("工具"));
+        tools.addView(row(
                 action("清除快取", false, false, () -> confirm("清除下載快取與解析記錄？", "/api/cache/clear")),
                 action("面板網頁", false, false, this::openInBrowser),
                 action("重新整理", false, false, () -> {
@@ -507,7 +512,7 @@ public class MainActivity extends Activity {
         // button beside it starts it again. This is the one control that ends the app's own
         // usefulness, because the panel it talks to is what goes away last. Separating it makes
         // it harder to hit by accident, and the confirmation says plainly what to do afterwards.
-        root.addView(section("電源"));
+        tools.addView(section("電源"));
         LinearLayout shutdownRow = new LinearLayout(this);
         shutdownRow.setOrientation(LinearLayout.HORIZONTAL);
         Button shutdown = action("全部關閉（含面板）", false, true, this::confirmShutdown);
@@ -516,22 +521,40 @@ public class MainActivity extends Activity {
         wide.setMargins(dp(3), dp(3), dp(3), dp(3));
         shutdown.setLayoutParams(wide);
         shutdownRow.addView(shutdown);
-        root.addView(shutdownRow);
-
-        TextView note = new TextView(this);
-        note.setTextSize(11.5f);
-        note.setTextColor(Color.parseColor("#8b93a7"));
-        note.setPadding(dp(3), dp(16), dp(3), 0);
-        note.setText("這個 app 直接呼叫 Termux 裡既有的腳本：\n"
-                + "scripts/start-all.sh、run-bot.sh、run-server.sh。\n\n"
-                + "服務沒在跑的時候，上面會出現「一鍵啟動服務」，按下去就好，不需要打開 Termux。\n\n"
-                + "按鈕行為與命令列完全一致，所以任何一個都能用指令達成。");
-        root.addView(note);
+        tools.addView(shutdownRow);
 
         ScrollView page = new ScrollView(this);
-        page.setBackgroundColor(Color.parseColor("#0f1115"));
-        page.addView(root);
-        return page;
+        page.setFillViewport(true);
+        LinearLayout screens = new LinearLayout(this);
+        screens.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout[] views = {overview, logs, tools};
+        for (LinearLayout view : views) screens.addView(view);
+        page.addView(screens);
+        root.addView(page, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        String[] names = {"總覽", "執行日誌", "維運工具"};
+        Button[] tabs = new Button[names.length];
+        for (int i = 0; i < names.length; i++) {
+            final int target = i;
+            tabs[i] = action(names[i], false, false, () -> {
+                selectScreen(target, views, tabs, page);
+                if (target == 1) loadLog(true);
+            });
+        }
+        root.addView(row(tabs));
+        selectScreen(0, views, tabs, page);
+        return root;
+    }
+
+    private void selectScreen(int target, LinearLayout[] views, Button[] tabs, ScrollView page) {
+        activeScreen = target;
+        for (int i = 0; i < views.length; i++) {
+            final boolean current = i == target;
+            views[i].setVisibility(current ? View.VISIBLE : View.GONE);
+            tabs[i].setSelected(current);
+            tabs[i].setTextColor(Color.parseColor(current ? "#89dcd0" : "#d4dae6"));
+        }
+        page.scrollTo(0, 0);
     }
 
     // ------------------------------------------------------------------ polling
@@ -559,7 +582,7 @@ public class MainActivity extends Activity {
     private void pollOnce() {
         if (destroyed) return;
         refreshStatus();
-        if (live) loadLog(false);
+        if (live && activeScreen == 1) loadLog(false);
         ui.postDelayed(this::pollOnce, POLL_MS);
     }
 

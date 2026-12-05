@@ -725,6 +725,30 @@ def phone_image_usage() -> dict:
         return {"state": "error", "reason": "無法讀取手機圖床目錄或磁碟用量"}
 
 
+_status_usage_lock = threading.Lock()
+_status_usage = {}
+_status_inflight = set()
+
+
+def status_usage(name, probe):
+    with _status_usage_lock:
+        at, value = _status_usage.get(name, (0, None))
+        if time.monotonic() - at >= 30 and name not in _status_inflight:
+            _status_inflight.add(name)
+
+            def refresh():
+                try:
+                    result = probe()
+                except Exception:
+                    result = {"state": "error", "error": "無法取得圖床用量"}
+                with _status_usage_lock:
+                    _status_usage[name] = (time.monotonic(), result)
+                    _status_inflight.discard(name)
+
+            threading.Thread(target=refresh, daemon=True).start()
+        return value if value is not None else {"state": "error", "error": "正在查詢用量…"}
+
+
 def build_status(api_port: int) -> dict:
     bot_up, bot_pid, bot_how = bot_running()
     srv_up, srv_pid, srv_how = server_running(api_port)
@@ -744,9 +768,9 @@ def build_status(api_port: int) -> dict:
         "cache_h": human(cache_bytes),
         # How full the image host is. Cached for R2_USAGE_TTL, because the app polls this endpoint
         # and a bucket listing per poll would be a round trip to Cloudflare every few seconds.
-        "phone_image": phone_image_usage(),
-        "r2": r2_usage(),
-        "b2": b2_usage(),
+        "phone_image": status_usage("phone_image", phone_image_usage),
+        "r2": status_usage("r2", r2_usage),
+        "b2": status_usage("b2", b2_usage),
         "log": {
             "path": str(LOG_FILE),
             "size": LOG_FILE.stat().st_size if LOG_FILE.is_file() else 0,

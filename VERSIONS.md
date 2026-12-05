@@ -8,6 +8,11 @@ the app are the same release, and numbering them apart would let them drift into
 nobody tested. The app shows its own version and the panel's side by side, both read from that one
 file, so a mismatch is visible rather than a mystery.
 
+## v1.31
+
+- 控制台分為總覽、執行日誌與維運工具；常用 Bot 操作放在狀態下方。
+- 只在日誌分頁自動更新日誌；圖床容量在背景查詢，避免卡住 Bot 狀態。
+
 ## v1.30.1
 
 - 簡化本機檔案製作選單，保留取消；完成後可點檔名開啟 Telegraph。
