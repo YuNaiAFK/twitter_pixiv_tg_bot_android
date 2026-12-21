@@ -90,6 +90,16 @@ class PhoneProgressTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("剩餘 3 張交由備援", edits[-1])
 
 class PhoneRecoveryTests(unittest.TestCase):
+    def test_stop_only_stuck_original_connector(self):
+        for states, expected in [([None], []), (["a", None], [15]),
+                                 (["a", "b"], [15]), (["a"] * 49, [15, 9])]:
+            with (patch.object(phone_images, "_connector_start", side_effect=states),
+                  patch.object(phone_images.time, "sleep"),
+                  patch.object(phone_images, "signal", SimpleNamespace(SIGTERM=15, SIGKILL=9)),
+                  patch.object(phone_images.os, "kill") as kill):
+                phone_images._stop_connector(Path("/proc/123"))
+                self.assertEqual([c.args for c in kill.call_args_list], [(123, n) for n in expected])
+
     def test_restarts_only_tunnel_when_local_origin_is_ready(self):
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory)

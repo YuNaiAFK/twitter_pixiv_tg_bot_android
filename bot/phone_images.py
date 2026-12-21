@@ -93,19 +93,38 @@ def _ready(base, *, local=False):
         return False
 
 
+def _connector_start(proc):
+    try:
+        if proc.stat().st_uid != os.getuid() or (proc / "comm").read_text().strip() != "cloudflared":
+            return None
+        if b"/tmp/phone-image-host.token" not in (proc / "cmdline").read_bytes().split(b"\0"):
+            return None
+        # Linux stat field 22 distinguishes a reused PID.
+        return (proc / "stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
+def _stop_connector(proc):
+    start = _connector_start(proc)
+    if start is None:
+        return
+    try:
+        os.kill(int(proc.name), signal.SIGTERM)
+        for _ in range(48):
+            time.sleep(0.25)
+            if _connector_start(proc) != start:
+                return
+        logger.warning("手機隧道舊程序 %s 未在 12 秒內退出，強制停止", proc.name)
+        os.kill(int(proc.name), signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
 def _restart_tunnel(project):
-    # Only signal our own connector, never an unrelated cloudflared or Bot API process.
     for proc in Path("/proc").iterdir():
-        if not proc.name.isdecimal():
-            continue
-        try:
-            if proc.stat().st_uid != os.getuid() or (proc / "comm").read_text().strip() != "cloudflared":
-                continue
-            args = (proc / "cmdline").read_bytes().split(b"\0")
-            if b"/tmp/phone-image-host.token" in args:
-                os.kill(int(proc.name), signal.SIGTERM)
-        except OSError:
-            continue
+        if proc.name.isdecimal():
+            _stop_connector(proc)
     # The old proot may retain its lock briefly after cloudflared exits.
     env = {**os.environ, "PHONE_TUNNEL_LOCK_WAIT": "45"}
     with (project / "data/image-tunnel.log").open("ab") as log:
