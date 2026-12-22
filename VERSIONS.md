@@ -8,6 +8,11 @@ the app are the same release, and numbering them apart would let them drift into
 nobody tested. The app shows its own version and the panel's side by side, both read from that one
 file, so a mismatch is visible rather than a mystery.
 
+## v1.32.2
+
+- 手機圖床寫入進度可直接停止。取消本機製作不再連帶停止同一聊天室的 EH 任務。
+- 修正重試後誤清除下一階段按鈕，以及去廣告進度更新失敗時殘留的任務。
+
 ## v1.32.1
 
 - 控制台採淡紫配色、圓角卡片與膠囊式底部導覽，頂列可重新整理。

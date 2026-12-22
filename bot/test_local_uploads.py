@@ -427,6 +427,46 @@ class HandlerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls, [[0, 1], [1]])
         self.create_page.assert_called_once()
 
+    async def test_stop_phone_progress_skips_backup_and_page(self):
+        import phone_images
+        update = self.update("phone.png")
+        await self.collect(update, None)
+
+        async def store(urls, **kw):
+            await kw["edit"]("progress")
+            button = self.panels[(2, 1)].edit_text.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
+            self.assertEqual(button.text, "停止")
+            await self.choose(self.callback(update, button.callback_data), None)
+            self.assertTrue(kw["stop_event"].is_set())
+            return {}
+
+        with (patch.object(phone_images, "public_base", return_value="https://img.example"),
+              patch.object(phone_images, "store_with_progress", side_effect=store) as worker,
+              patch.object(r2, "upload_many") as backup):
+            await self.publish(self.update(), None)
+            worker.assert_awaited_once()
+            backup.assert_not_called()
+            self.create_page.assert_not_called()
+            self.assertFalse((self.root / "batch0").exists())
+
+    async def test_local_cancel_keeps_concurrent_gallery_prompt(self):
+        import asyncio
+        await self.collect(self.update("one.png"), None)
+        pending = self.runtime["_pending_r2_decisions"]
+        for name in ("本機檔案製作", "e-hentai 解析"):
+            pending[name] = dict(chat_id=2, user_id=1, task_name=name, future=asyncio.get_running_loop().create_future())
+        gate = self.runtime["gallery_semaphore"]
+        await gate.acquire()
+        job = asyncio.create_task(self.publish(self.update(), None))
+        try:
+            await asyncio.sleep(0)
+            await self.cancel(self.update(), None)
+        finally:
+            gate.release()
+            await job
+        self.assertFalse(pending["e-hentai 解析"]["future"].done())
+        self.assertEqual(pending["本機檔案製作"]["future"].result(), "stop")
+
     async def test_permission_and_owner_isolation_cancel(self):
         self.runtime["user_is_allowed"] = lambda *args: False
         update = self.update("blocked.png")
