@@ -49,6 +49,8 @@
 
 ## Android 控制台
 
+Bot 啟動後，即使還在等待 Telegram 連線，也會每 15 秒檢查一次手機本機控制台。連續兩次無回應時會自動重啟面板，不會重啟 Bot 或圖床。修復失敗會等 60 秒再檢查。若要停用面板，請執行 `bash control/run-panel.sh stop`；執行 `bash control/run-panel.sh start` 可恢復監測。若整個 Termux 被系統關閉，請在 App 點「一鍵啟動服務」。
+
 已安裝前一版 App 時，可從 [最新版 Release](https://github.com/YuNaiAFK/twitter_pixiv_tg_bot_android/releases/latest) 下載 `bot-panel.apk`，直接覆蓋安裝。App 和 Termux 裡的面板是兩個元件；只更新 APK 時，畫面上方的版本可能不同，不代表 Bot 已停止。
 
 | 分頁 | 可以做什麼 |

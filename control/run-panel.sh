@@ -6,9 +6,7 @@
 # The panel is a convenience over the command line, not a replacement: it shells out to
 # run-bot.sh and run-server.sh, so the two can never disagree about what "start" means.
 #
-# **It is deliberately not part of the boot script.** The bot and the server need to come back
-# after a reboot; the panel is only wanted when someone is there to look at it, and leaving an
-# HTTP service bound - even on loopback - for no reason is a habit worth not forming.
+# The bot watches the loopback panel; an explicit stop suspends recovery.
 
 set -u
 export PATH="${PREFIX:-/data/data/com.termux/files/usr}/bin:${PREFIX:-/data/data/com.termux/files/usr}/bin/applets:$PATH"
@@ -26,11 +24,16 @@ ok()  { printf '  \033[32m✓\033[0m %s\n' "$1"; }
 no()  { printf '  \033[36m·\033[0m %s\n' "$1"; }
 bad() { printf '  \033[31m✗\033[0m %s\n' "$1"; }
 
+is_panel() {
+    [[ "$1" =~ ^[1-9][0-9]*$ ]] || return 1
+    [ -r "/proc/$1/cmdline" ] && tr '\0' '\n' < "/proc/$1/cmdline" | grep -Fxq -- "$PANEL_PY"
+}
+
 running_pid() {
     if [ -f "$PID_FILE" ]; then
         local pid
         pid=$(cat "$PID_FILE" 2>/dev/null || true)
-        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+        if is_panel "$pid"; then
             printf '%s' "$pid"
             return 0
         fi
@@ -38,7 +41,7 @@ running_pid() {
     # Fall back to the process list: a stale pid file must not make the panel unstoppable.
     local found
     found=$(pgrep -f "python.*$PANEL_PY" 2>/dev/null | head -1 || true)
-    [ -n "$found" ] && { printf '%s' "$found"; return 0; }
+    is_panel "$found" && { printf '%s' "$found"; return 0; }
     return 1
 }
 
@@ -115,9 +118,19 @@ cmd_status() {
 }
 
 case "${1:-status}" in
-    start)   cmd_start ;;
-    stop)    cmd_stop ;;
-    restart) cmd_stop; cmd_start ;;
+    start)   rm -f "$RUN_DIR/panel.paused"; cmd_start ;;
+    recover)
+        [ ! -e "$RUN_DIR/panel.paused" ] || exit 0
+        if pid=$(running_pid); then
+            # A new panel may have started while the watchdog was probing.
+            [ "$pid" = "${2:-}" ] || exit 0
+            is_panel "$pid" && kill "$pid" 2>/dev/null
+            sleep 1
+        fi
+        [ ! -e "$RUN_DIR/panel.paused" ] && cmd_start ;;
+
+    stop)    mkdir -p "$RUN_DIR"; touch "$RUN_DIR/panel.paused"; cmd_stop ;;
+    restart) cmd_stop; rm -f "$RUN_DIR/panel.paused"; cmd_start ;;
     status)  cmd_status ;;
     url)     printf 'http://%s:%s/\n' "$HOST" "$PORT" ;;
     logs)    tail -n "${2:-60}" "$LOG_FILE" ;;

@@ -10024,6 +10024,9 @@ def main():
         # A replacement: it may continue without the lock, because refusing would leave the
         # bot offline, which is worse than a possible Conflict.
 
+    import panel_watch
+    panel_watch.start()
+
     # Ask the active server what it allows before building anything that depends on
     # the answer. Failure is not fatal: the public limits stay in force.
     api_info = probe_telegram_limits()
