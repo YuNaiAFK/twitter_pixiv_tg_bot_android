@@ -388,7 +388,7 @@ BOT_DESCRIPTION = os.getenv("BOT_DESCRIPTION", (
     "把 X/Twitter、Pixiv 或 e-hentai 的連結傳給我，我會把內容整理好傳回來。\n"
     "• X/Twitter：圖片直接傳回聊天\n"
     "• Pixiv：傳送原圖檔案\n"
-    "• e-hentai：整理成 Telegraph 頁面，附標籤分類\n"
+    "• e-hentai：整理成畫廊閱讀頁，附標籤分類\n"
     "每則結果都會附上原始連結。"
 )).strip()
 
@@ -1937,6 +1937,12 @@ def cached_telegraph_entry(url: str, gallery, mode: str) -> dict | None:
     pages = payload.get("telegraph") or {}
     entry = pages.get(mode)
     if not isinstance(entry, dict) or not entry.get("url"):
+        return None
+    base = ehentai.reader_base()
+    if entry.get("access_token") == ehentai.READER_MARKER:
+        if not base or entry["url"] != base + "/" + str(entry.get("path")):
+            return None
+    elif base:
         return None
     return entry
 
@@ -3614,7 +3620,7 @@ def commands_hint(user_id: int | None = None) -> str:
         "直接把連結傳給我就行：\n"
         "• X/Twitter 連結：圖片傳回聊天\n"
         f"• Pixiv 連結：傳送原圖檔案（單個作品最多 {MAX_FILES} 張）\n"
-        "• e-hentai 連結：整理成 Telegraph 頁面，附標籤分類\n"
+        "• e-hentai 連結：整理成畫廊閱讀頁，附標籤分類\n"
         f"{upload_hint}"
         "\n每則結果都會附上原始連結。\n"
         "連結可以寫在文字裡，也可以寫在圖片的說明文字裡。\n"
@@ -4467,8 +4473,8 @@ async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "",
         "Bot 設定：",
         "• 支援站點：X/Twitter、Pixiv、e-hentai",
-        "• e-hentai 畫廊：轉為 Telegraph 頁面",
-        f"• 成人畫廊建立 Telegraph：{'是' if TELEGRAPH_ALLOW_ADULT else '否'}",
+        "• e-hentai 畫廊：建立閱讀頁",
+        f"• 成人畫廊建立閱讀頁：{'是' if TELEGRAPH_ALLOW_ADULT else '否'}",
         f"• 其他連結回覆提示：{'是' if REPLY_UNSUPPORTED_LINKS else '否'}",
         f"• 附上原始連結：{'是' if ATTACH_SOURCE_LINK else '否'}",
         f"• 單次最多檔案數：{MAX_FILES}",
@@ -6233,18 +6239,18 @@ async def handle_ehentai_gallery(message, url: str, user) -> bool:
         notes = []
         # The functional notice stays: it explains why the Telegraph action is unavailable.
         #
-        # The adult-content notice that used to follow it does not. "Telegraph 頁面可能被移除" is
+        # The adult-content notice that used to follow it does not. "畫廊閱讀頁可能被移除" is
         # an opinion about someone else's moderation policy, and not an actionable one - the page
         # either survives or it does not, and repeating it on every gallery is a sentence the reader
         # has already read and cannot act on.
         if gallery.is_adult and not TELEGRAPH_ALLOW_ADULT:
-            notes.append("（成人畫廊，依設定不建立 Telegraph 頁面）")
+            notes.append("（成人畫廊，依設定不建立畫廊閱讀頁）")
 
         prompt = "\n".join([
             info,
             "",
             "請選擇要如何取得這個畫廊：",
-            "• Telegraph：建立內嵌全部圖片的頁面（不另外傳圖片到聊天）",
+            "• 閱讀頁：建立內嵌全部圖片的頁面（不另外傳圖片到聊天）",
             "• 歸檔：把整個畫廊打包成 ZIP（過大時自動分批）",
         ] + notes)
 
@@ -6309,7 +6315,7 @@ def gallery_keyboard(gid: str, token: str, owner=None) -> InlineKeyboardMarkup:
     """
     return InlineKeyboardMarkup([
         [
-            InlineKeyboardButton("Telegraph · 顯示圖",
+            InlineKeyboardButton(("自建閱讀頁 · 顯示圖" if ehentai.reader_base() else "Telegraph · 顯示圖"),
                                  callback_data=eh_button(f"eh|view|{gid}|{token}", owner)),
         ],
         [
@@ -6375,7 +6381,7 @@ async def handle_regenerate(update: Update, query, user, gid: str, token: str) -
 async def run_regenerate(query, user, entry: dict) -> None:
     """Rebuild the page and swap it into the message. See handle_regenerate."""
     await query.answer("正在重新生成頁面……")
-    progress_status = await send_status(query.message, "正在重新生成 Telegraph 頁面……")
+    progress_status = await send_status(query.message, "正在重新生成畫廊閱讀頁……")
     gallery = entry["gallery"]
     mode = entry["mode"]
     # Set when the page could not be edited and a new one had to be published. Only possible for
@@ -6676,7 +6682,7 @@ async def run_gallery_action(query, message, user, mode: str,
         pass
 
     label = {
-        "view": "Telegraph · 顯示圖",
+        "view": ("自建閱讀頁 · 顯示圖" if ehentai.reader_base() else "Telegraph · 顯示圖"),
         "zip1280": "歸檔 · 1280",
         "ziporig": "歸檔 · 原圖",
     }[mode]
@@ -7421,6 +7427,7 @@ async def run_gallery_images(message, status, gallery, mode: str,
                 page_images = await asyncio.to_thread(
                     ehentai.telegraph_page_images,
                     candidate.path,
+                    reader=candidate.access_token == ehentai.READER_MARKER,
                     timeout=float(TELEGRAPH_VERIFY_TIMEOUT),
                     raise_if_missing=True,
                 )
@@ -7431,7 +7438,7 @@ async def run_gallery_images(message, status, gallery, mode: str,
             if cached_entry is None:
                 pass  # Confirmed missing: create a new page rather than editing the dead URL.
             elif not page_images:
-                raise ehentai.EhentaiError("暫時無法驗證既有 Telegraph 頁面，已保留原頁面，請稍後再試。")
+                raise ehentai.EhentaiError("暫時無法驗證既有畫廊閱讀頁，已保留原頁面，請稍後再試。")
             else:
                 report = await asyncio.to_thread(
                     ehentai.check_image_urls,
@@ -7442,7 +7449,7 @@ async def run_gallery_images(message, status, gallery, mode: str,
                 if report.ok:
                     reuse_page = candidate
                     embed = page_images
-                    logger.info("沿用先前建立的 Telegraph 頁面（%s）：%s",
+                    logger.info("沿用先前建立的畫廊閱讀頁（%s）：%s",
                                 report.summary(), candidate.url)
                 elif not any(
                     issue.reason in {"HTTP 401", "HTTP 403", "HTTP 404", "HTTP 410",
@@ -7453,7 +7460,7 @@ async def run_gallery_images(message, status, gallery, mode: str,
                     raise ehentai.EhentaiError("暫時無法驗證既有頁面的圖片，已保留原頁面，請稍後再試。")
                 else:
                     damage = report
-                    logger.info("Telegraph 頁面有圖片載入失敗，將修復（%s）：%s",
+                    logger.info("畫廊閱讀頁有圖片載入失敗，將修復（%s）：%s",
                                 report.summary(), candidate.url)
 
     if reuse_page is not None and embed and cached_entry.get("layout_version") != 2:
@@ -7479,7 +7486,7 @@ async def run_gallery_images(message, status, gallery, mode: str,
                         embed,
                     )
                     repaired = True
-                    logger.info("已修復 Telegraph 頁面（網址不變）：%s", telegraph_page.url)
+                    logger.info("已修復畫廊閱讀頁（網址不變）：%s", telegraph_page.url)
                 else:
                     # Recorded without the token an edit needs. Only possible for an entry written
                     # before pages carried one.
@@ -7503,7 +7510,7 @@ async def run_gallery_images(message, status, gallery, mode: str,
                 await asyncio.to_thread(remember_telegraph_page, gallery.page_url, gallery, mode,
                                         partial_page, embed, layout_version=0)
             telegraph_page = None
-            telegraph_note = f"（Telegraph 頁面建立失敗：{exc}）"
+            telegraph_note = f"（畫廊閱讀頁建立失敗：{exc}）"
 
         if telegraph_page is not None:
             # **Recorded after a repair as well, which the first version of this got wrong.**
@@ -9499,7 +9506,7 @@ async def post_init(application: Application):
 def log_startup_configuration():
     """Print the settings that silently change behaviour, once, at startup."""
     logger.info("支援站點：X/Twitter、Pixiv、e-hentai")
-    logger.info("e-hentai 成人畫廊建立 Telegraph：%s", TELEGRAPH_ALLOW_ADULT)
+    logger.info("e-hentai 成人畫廊建立閱讀頁：%s", TELEGRAPH_ALLOW_ADULT)
     logger.info("其他連結回覆提示：%s", REPLY_UNSUPPORTED_LINKS)
     logger.info("附上原始連結：%s", ATTACH_SOURCE_LINK)
     logger.info("私訊模式：%s", AUTHORIZATION.mode_label)
