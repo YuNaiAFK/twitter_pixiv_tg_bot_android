@@ -6105,7 +6105,11 @@ def build_gallery_info(gallery, telegraph_url: str = "", *, html: bool = False) 
             # The href needs its quotes escaped too - a URL with a quote in it would end the
             # attribute early.
             href = escape_html(telegraph_url).replace('"', "&quot;")
-            lines.append(f'預覽: <a href="{href}">{title}</a>')
+            iv = ehentai.instant_view_url(telegraph_url)
+            if iv:
+                lines.append(f'預覽：<a href="{escape_html(iv)}">{title}</a> · <a href="{href}">原始網頁</a>')
+            else:
+                lines.append(f'預覽: <a href="{href}">{title}</a>')
         else:
             # **"名稱", not "預覽", when there is no page yet.**
             #
