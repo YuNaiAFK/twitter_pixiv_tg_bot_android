@@ -135,13 +135,61 @@ def _restart_tunnel(project):
     return child
 
 
+def _on_phone():
+    return os.getenv("PREFIX", "").startswith("/data/data/com.termux/")
+
+
+async def watch_tunnel(base, stop):
+    """Check the public route even when nobody is uploading."""
+    project = Path(__file__).resolve().parent.parent
+    failures = 0
+    while not stop.is_set():
+        try:
+            if await asyncio.to_thread(_ready, base):
+                failures = 0
+            else:
+                failures += 1
+                if failures == 2:
+                    failures = 0
+                    await asyncio.to_thread(_recover, base, project, stop)
+        except Exception:
+            logger.exception("手機圖床背景檢查失敗，下輪重試")
+        await asyncio.sleep(30)
+
+
+def install_watchdog(app):
+    previous_init, previous_shutdown = app.post_init, app.post_shutdown
+    stop = threading.Event()
+    task = None
+
+    async def start(application):
+        nonlocal task
+        await previous_init(application)
+        base = public_base()
+        if base and _on_phone() and task is None:
+            logger.info("手機圖床背景監測已啟動：每 30 秒檢查，連續兩次失敗自動修復")
+            task = asyncio.create_task(watch_tunnel(base, stop))
+
+    async def shutdown(application):
+        stop.set()
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        if previous_shutdown:
+            await previous_shutdown(application)
+
+    app.post_init, app.post_shutdown = start, shutdown
+
+
 def _recover(base, project, stop_event, *, approved=False):
     global _repair_after
-    if not os.getenv("PREFIX", "").startswith("/data/data/com.termux/"):
+    if not _on_phone():
         return False
     if stop_event is not None and stop_event.is_set():
         return False
     with _repair_lock:
+        if stop_event is not None and stop_event.is_set():
+            return False
         if not approved and time.monotonic() < _repair_after:
             return _ready(base)
         _repair_after = time.monotonic() + 120
@@ -162,6 +210,7 @@ def _recover(base, project, stop_event, *, approved=False):
                 if stop_event is not None and stop_event.is_set():
                     return False
                 if _ready(base):
+                    _repair_after = 0.0
                     logger.info("手機圖床自動修復成功")
                     return True
                 if child is not None and child.poll() is not None:
@@ -274,6 +323,9 @@ async def store_with_progress(urls, *, fetch, edit, stop_event=None, interval=4,
     if tunnel_decision is not None and base and urls:
         project = Path(__file__).resolve().parent.parent
         ready = await asyncio.to_thread(_ready, base)
+        if not ready and _on_phone() and not (stop_event and stop_event.is_set()):
+            await update("手機圖床未回應，正在自動修復並驗證隧道……")
+            ready = await asyncio.to_thread(_recover, base, project, stop_event)
         while not ready and (stop_event is None or not stop_event.is_set()):
             choice = await tunnel_decision()
             if choice == "fallback":

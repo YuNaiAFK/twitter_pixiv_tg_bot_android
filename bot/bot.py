@@ -10044,6 +10044,8 @@ def main():
         logger.debug("啟動清理時發生問題", exc_info=True)
 
     application = build_application()
+    import phone_images
+    phone_images.install_watchdog(application)
 
     # Registered first, so no handler's failure can go unreported.
     application.add_error_handler(on_error)

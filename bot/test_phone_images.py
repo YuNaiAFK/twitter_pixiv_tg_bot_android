@@ -120,7 +120,8 @@ class TunnelDecisionTests(unittest.IsolatedAsyncioTestCase):
         from unittest.mock import AsyncMock
         stop = threading.Event()
         decide = AsyncMock(return_value="stop")
-        with (patch.object(phone_images, "public_base", return_value="https://img.test"),
+        with (patch.object(phone_images, "_on_phone", return_value=False),
+              patch.object(phone_images, "public_base", return_value="https://img.test"),
               patch.object(phone_images, "_ready", return_value=False),
               patch.object(phone_images, "store_many") as store):
             result = await phone_images.store_with_progress(
@@ -134,7 +135,8 @@ class TunnelDecisionTests(unittest.IsolatedAsyncioTestCase):
         import threading
         from unittest.mock import AsyncMock
         stop = threading.Event()
-        with (patch.object(phone_images, "public_base", return_value="https://img.test"),
+        with (patch.object(phone_images, "_on_phone", return_value=False),
+              patch.object(phone_images, "public_base", return_value="https://img.test"),
               patch.object(phone_images, "_ready", return_value=False),
               patch.object(phone_images, "_recover") as repair,
               patch.object(phone_images, "store_many") as store):
@@ -145,3 +147,52 @@ class TunnelDecisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(stop.is_set())
         repair.assert_not_called()
         store.assert_not_called()
+
+class WatchdogTests(unittest.IsolatedAsyncioTestCase):
+    async def test_transient_and_sustained_failure(self):
+        from unittest.mock import AsyncMock
+        stop = threading.Event()
+        checks = [False, True, False, False]
+        async def tick(seconds):
+            self.assertEqual(seconds, 30)
+            if not checks:
+                stop.set()
+        def probe(base):
+            return checks.pop(0)
+        with (patch.object(phone_images, "_ready", probe),
+              patch.object(phone_images, "_recover") as repair,
+              patch.object(phone_images.asyncio, "sleep", tick)):
+            await phone_images.watch_tunnel("https://img.test", stop)
+        repair.assert_called_once()
+
+    async def test_start_and_shutdown(self):
+        import asyncio
+        from unittest.mock import AsyncMock
+        app = SimpleNamespace(post_init=AsyncMock(), post_shutdown=AsyncMock())
+        previous = app.post_shutdown
+        started = asyncio.Event()
+        async def monitor(base, stop):
+            started.set()
+            await asyncio.Event().wait()
+        with (patch.object(phone_images, "_on_phone", return_value=True),
+              patch.object(phone_images, "public_base", return_value="https://img.test"),
+              patch.object(phone_images, "watch_tunnel", monitor)):
+            phone_images.install_watchdog(app)
+            await app.post_init(app)
+            await asyncio.wait_for(started.wait(), 1)
+            await app.post_shutdown(app)
+        previous.assert_awaited_once_with(app)
+
+    async def test_successful_auto_repair_skips_prompt(self):
+        from unittest.mock import AsyncMock
+        choose = AsyncMock()
+        with (patch.object(phone_images, "_on_phone", return_value=True),
+              patch.object(phone_images, "public_base", return_value="https://img.test"),
+              patch.object(phone_images, "_ready", return_value=False),
+              patch.object(phone_images, "_recover", return_value=True) as repair,
+              patch.object(phone_images, "store_many", return_value={0:"ok"})):
+            result = await phone_images.store_with_progress(["one"], fetch=Mock(),
+                edit=AsyncMock(), tunnel_decision=choose)
+        self.assertEqual(result, {0:"ok"})
+        repair.assert_called_once()
+        choose.assert_not_awaited()
